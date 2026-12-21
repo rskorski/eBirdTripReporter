@@ -264,12 +264,18 @@ if __name__ == "__main__":
     )
 
     parser.add_argument(
-        "--trip_url",
+        "--trip-url",
         nargs=1,
         help="eBird Trip Report URL"
     )
     
     parser.add_argument(
+        "--req-limit",
+        nargs=1,
+        help="seconds to wait between API requests(default 1s)"
+    )
+    
+        parser.add_argument(
         "--req_limit",
         nargs=1,
         help="seconds to wait between API requests(default 1s)"
