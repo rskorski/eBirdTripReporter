@@ -4,6 +4,8 @@ import re
 import csv
 import time
 import requests
+import argparse
+
 from collections import defaultdict
 from urllib.parse import urlparse, parse_qs, urlencode, urlunparse
 from html import unescape
@@ -13,6 +15,7 @@ from html import unescape
 # --------------------------------------------------
 
 API_KEY = os.environ.get("EBIRD_API_KEY")
+REQ_LIMIT = 1
 
 if not API_KEY:
     raise RuntimeError("Set the EBIRD_API_KEY environment variable first.")
@@ -162,7 +165,7 @@ def aggregate_checklists(checklist_ids):
                 total_known_individuals += count
 
         # Be considerate of API request limits.
-        time.sleep(8)
+        time.sleep(REQ_LIMIT)
 
     return {
         "species": species_data,
@@ -256,8 +259,35 @@ def export_csv(results, trip_url):
 
 if __name__ == "__main__":
 
-    trip_url = input("Enter eBird Trip Report URL: ").strip()
+    parser = argparse.ArgumentParser(
+        description="Retrieve and summarize eBird Trip Report data."
+    )
 
+    parser.add_argument(
+        "trip_url",
+        nargs="?",
+        help="eBird Trip Report URL"
+    )
+    
+    parser.add_argument(
+        "req_limit",
+        nargs="?",
+        help="seconds to wait between API requests(default 1s)"
+    )
+
+    args = parser.parse_args()
+
+    trip_url = args.trip_url
+    REQ_LIMIT = args.trip_url
+
+    if not trip_url:
+        trip_url = input("Enter eBird Trip Report URL: ").strip()
+    if not trip_url:
+        parser.error("Trip Report URL is required.")
+        
+    if not REQ_LIMIT:
+        REQ_LIMIT = 1
+    
     checklist_ids = get_trip_checklist_ids(trip_url)
 
     print(f"\nFound {len(checklist_ids)} checklists.")
