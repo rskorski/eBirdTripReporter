@@ -5,6 +5,7 @@ import csv
 import time
 import requests
 import argparse
+import logging
 
 from collections import defaultdict
 from urllib.parse import urlparse, parse_qs, urlencode, urlunparse
@@ -275,10 +276,11 @@ if __name__ == "__main__":
         help="seconds to wait between API requests(default 1s)"
     )
     
-        parser.add_argument(
-        "--req_limit",
-        nargs=1,
-        help="seconds to wait between API requests(default 1s)"
+    parser.add_argument(
+        "-v","--verbose",
+        action="count",
+        default=0,
+        help="how much output you want.  Maps to log level, 0=WARNING, 1=INFO, 2=DEBUG"
     )
 
     args = parser.parse_args()
@@ -293,6 +295,10 @@ if __name__ == "__main__":
         
     if not REQ_LIMIT:
         REQ_LIMIT = 1
+
+    log_levels = [logging.WARNING, logging.INFO, logging.DEBUG]
+    level = log_levels[min(args.verbose, len(log_levels) - 1)]
+    logging.basicConfig(level=level)
     
     checklist_ids = get_trip_checklist_ids(trip_url)
 
