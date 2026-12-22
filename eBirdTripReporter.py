@@ -10,6 +10,26 @@ import logging
 from collections import defaultdict
 from urllib.parse import urlparse, parse_qs, urlencode, urlunparse
 from html import unescape
+from dataclasses import dataclass
+from pathlib import Path
+
+# --------------------------------------------------
+# Classes
+# --------------------------------------------------
+@dataclass(frozen=True)
+class UrlTripReportSource:
+    url: str
+
+
+@dataclass(frozen=True)
+class IdTripReportSource:
+    id: int
+
+TripReportSource =  UrlTripReportSource | IdTripReportSource
+
+@dataclass(frozen=True)
+class TripReportContext:
+    source: TripReportSource
 
 # --------------------------------------------------
 # Configuration
@@ -32,59 +52,53 @@ session.headers.update({
 })
 
 
+
+
+def get_internalUrl_from_ebirdUrl(url):
+
+    parsed = urlparse(url)
+    if not parsed.path.startswith("/tripreport/"):
+        raise ValueError(f"Expected an eBird trip report URL,  {url} => {parsed}")
+
+    trip_id = parsed.path.rstrip("/").split("/")[-1]
+
+    internalUrl = f"https://ebird.org/tripreport-internal/v1/checklists/{trip_id}"
+
+    return internalUrl
+    
+
+
 # --------------------------------------------------
 # Discover checklists from a trip report
 # --------------------------------------------------
 
-def get_trip_checklist_ids(trip_url):
+def get_trip_checklist_ids(context):
     """
     Fetch the checklist-view page of an eBird trip report
     and extract its checklist IDs.
     """
 
-    # Accept either a full URL or a numeric trip ID.
-    if trip_url.isdigit():
-        trip_url = f"https://ebird.org/tripreport/{trip_url}"
+    internalTripUrl:str
 
-    parsed = urlparse(trip_url)
+    match context.source:
 
-    if not parsed.path.startswith("/tripreport/"):
-        raise ValueError("Expected an eBird trip report URL.")
+        case IdTripReportSource(id=id):
+            internalTripUrl = f"https://ebird.org/tripreport-internal/v1/checklists/{id}"
 
-    # Request the checklist view.
-    params = parse_qs(parsed.query)
-    params["view"] = ["checklists"]
+        case UrlTripReportSource(url=url):
+            internalTripUrl = get_internalUrl_from_ebirdUrl(url)
 
-    page_url = urlunparse((
-        parsed.scheme or "https",
-        parsed.netloc or "ebird.org",
-        parsed.path,
-        parsed.params,
-        urlencode(params, doseq=True),
-        ""
-    ))
 
-    print(f"Reading trip report: {page_url}")
+    logging.info(f"Reading trip report: {internalTripUrl}")
 
-    response = requests.get(page_url, timeout=30)
+    response = requests.get(internalTripUrl, timeout=30)
     response.raise_for_status()
+    checklists =  response.json()
 
-    html = unescape(response.text).replace("\\/", "/")
+    logging.debug(f"HTTP status: {response.status_code}")
+    logging.debug( f"checklists response ----- \n{checklists}\n------")
 
-    # Extract checklist IDs from checklist URLs.
-    checklist_ids = set(
-        re.findall(r"/checklist/(S\d+)", html)
-    )
-
-    if not checklist_ids:
-        raise RuntimeError(
-            "No checklist IDs found. The trip report may be "
-            "private, require login, or load its checklist links "
-            "dynamically. Make sure it is accessible via a "
-            "public or link-only URL."
-        )
-
-    return sorted(checklist_ids)
+    return [checklist["subId"] for checklist in checklists]
 
 
 # --------------------------------------------------
@@ -184,7 +198,7 @@ def aggregate_checklists(checklist_ids):
 # Export CSV
 # --------------------------------------------------
 
-def export_csv(results, trip_url):
+def export_csv(results, context):
 
     species = results["species"]
 
@@ -203,7 +217,6 @@ def export_csv(results, trip_url):
         "Total Duration (hours)",
         "Checklists Missing Distance",
         "Checklists Missing Duration",
-        "Trip Report URL"
     ]
 
     with open(
@@ -247,8 +260,7 @@ def export_csv(results, trip_url):
                     results["total_duration_hours"], 2
                 ),
                 "Checklists Missing Distance": results["missing_distance"],
-                "Checklists Missing Duration": results["missing_duration"],
-                "Trip Report URL": trip_url
+                "Checklists Missing Duration": results["missing_duration"]
             })
 
     print(f"\nCSV exported successfully: {OUTPUT_FILE}")
@@ -264,15 +276,21 @@ if __name__ == "__main__":
         description="Retrieve and summarize eBird Trip Report data."
     )
 
-    parser.add_argument(
+    # Create a mutually exclusive group so the user must pick one, and can't pass both
+    source_group = parser.add_mutually_exclusive_group(required=False)
+    source_group.add_argument(
         "--trip-url",
-        nargs=1,
         help="eBird Trip Report URL"
     )
-    
+    source_group.add_argument(
+        "--trip-id",
+        type=int,
+        help="the ID of the trip report, an http call will be made with a url constructed with this ID"
+    )
+
     parser.add_argument(
         "--req-limit",
-        nargs=1,
+        type=int,
         help="seconds to wait between API requests(default 1s)"
     )
     
@@ -285,14 +303,25 @@ if __name__ == "__main__":
 
     args = parser.parse_args()
 
-    trip_url = args.trip_url
-    REQ_LIMIT = args.trip_url
+    context: TripReportContext
 
-    if not trip_url:
-        trip_url = input("Enter eBird Trip Report URL: ").strip()
-    if not trip_url:
-        parser.error("Trip Report URL is required.")
-        
+    if args.trip_url:
+        context = TripReportContext(
+            source=UrlTripReportSource(url=args.trip_url)
+        )
+    elif args.trip_id:
+        context = TripReportContext(
+            source=IdTripReportSource(id=args.trip_id)
+        )
+    else:
+        trip_url = input("Enter eBird Trip Report URL : ")
+        if not trip_url:
+            parser.error("Trip Report URL.")
+        context = TripReportContext(
+            source=UrlTripReportSource(url=trip_url)
+        )
+
+    REQ_LIMIT = args.req_limit
     if not REQ_LIMIT:
         REQ_LIMIT = 1
 
@@ -300,7 +329,7 @@ if __name__ == "__main__":
     level = log_levels[min(args.verbose, len(log_levels) - 1)]
     logging.basicConfig(level=level)
     
-    checklist_ids = get_trip_checklist_ids(trip_url)
+    checklist_ids = get_trip_checklist_ids(context)
 
     print(f"\nFound {len(checklist_ids)} checklists.")
 
@@ -316,4 +345,4 @@ if __name__ == "__main__":
           round(results["total_duration_hours"], 2))
     print("-----------------------------")
 
-    export_csv(results, trip_url)
+    export_csv(results, context)
