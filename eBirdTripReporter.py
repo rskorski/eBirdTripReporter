@@ -13,6 +13,7 @@ from urllib.parse import urlparse, parse_qs, urlencode, urlunparse
 from html import unescape
 from dataclasses import dataclass
 from pathlib import Path
+from datetime import datetime, timedelta
 
 # --------------------------------------------------
 # Classes
@@ -121,7 +122,8 @@ def get_checklist(sub_id):
 
 
 # --------------------------------------------------
-# Aggregate observations and effort
+# Aggregate observations and effort.
+# Nocturnal checklists are given special treatment -- we calculate the wall-clock time that spans all the nocturnal checklists
 # --------------------------------------------------
 
 def aggregate_checklists(checklist_ids):
@@ -138,6 +140,9 @@ def aggregate_checklists(checklist_ids):
     nocturnal_duration_hours = 0.0
     diurnal_distance_km = 0.0
     diurnal_duration_hours = 0.0
+
+    nocturnal_start = None
+    nocturnal_end = None
 
     missing_distance = 0
     missing_duration = 0
@@ -178,6 +183,14 @@ def aggregate_checklists(checklist_ids):
         else:
             missing_duration += 1
 
+
+        if is_nocturnal:
+            start = datetime.strptime(checklist["obsDt"], "%Y-%m-%d %H:%M")
+            end = start + timedelta(hours=checklist["durationHrs"])
+            nocturnal_start = min(nocturnal_start, start) if nocturnal_start else start
+            nocturnal_end = max(nocturnal_end, end) if nocturnal_end else end
+
+
         for observation in checklist.get("obs", []):
 
             speciesCode = observation["speciesCode"]
@@ -198,6 +211,10 @@ def aggregate_checklists(checklist_ids):
         # Be considerate of API request limits.
         time.sleep(REQ_LIMIT)
 
+    nocturnal_walltime_hours = (
+        (nocturnal_end - nocturnal_start).total_seconds() / 3600
+        if nocturnal_start and nocturnal_end else 0)
+
     return {
         "species": species_data,
         "checklist_count": len(checklist_ids),
@@ -206,6 +223,7 @@ def aggregate_checklists(checklist_ids):
         "total_duration_hours": total_duration_hours,
         "nocturnal_distance_km": nocturnal_distance_km,
         "nocturnal_duration_hours": nocturnal_duration_hours,
+        "nocturnal_walltime_hours": nocturnal_walltime_hours,
         "diurnal_distance_km": diurnal_distance_km,
         "diurnal_duration_hours": diurnal_duration_hours,
         "missing_distance": missing_distance,
@@ -316,6 +334,12 @@ def export_csv(results, context):
     print(f"\nCSV exported successfully: {OUTPUT_FILE}")
 
 
+def format_duration(hours):
+    total_minutes = round(hours * 60)
+    h, m = divmod(total_minutes, 60)
+    return f"{h}h {m:02d}m"
+
+
 # --------------------------------------------------
 # Main
 # --------------------------------------------------
@@ -398,13 +422,14 @@ if __name__ == "__main__":
     print("Total Checklists           : ", results["checklist_count"])
     print("Total Distance (km)        : ", round(results["total_distance_km"], 2))
     print("Total Distance (miles)     : ", round(results["total_distance_km"] * 0.621371, 2))
-    print("Total Duration (hours)     : ", round(results["total_duration_hours"], 2))
+    print("Total Duration             : ", format_duration(round(results["total_duration_hours"], 2)))
     print("Nocturnal Distance (km)    : ", round(results["nocturnal_distance_km"], 2))
     print("Nocturnal Distance (miles) : ", round(results["nocturnal_distance_km"] * 0.621371, 2))
-    print("Nocturnal Duration (hours) : ", round(results["nocturnal_duration_hours"], 2))
+    print("Nocturnal Duration         : ", format_duration(round(results["nocturnal_duration_hours"], 2)))
+    print("Nocturnal Wall Time        : ", format_duration(round(results["nocturnal_walltime_hours"], 2)))
     print("Diurnal Distance (km)      : ", round(results["diurnal_distance_km"], 2))
     print("Diurnal Distance (miles)   : ", round(results["diurnal_distance_km"] * 0.621371, 2))
-    print("Diurnal Duration (hours)   : ", round(results["diurnal_duration_hours"], 2))
+    print("Diurnal Duration           : ", format_duration(round(results["diurnal_duration_hours"], 2)))
     print("Stationary Checklists      : ", results["missing_distance"])
     print("Checklists without time    : ", results["missing_duration"])
     print("-----------------------------")
