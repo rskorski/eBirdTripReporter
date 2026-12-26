@@ -113,7 +113,11 @@ def get_checklist(sub_id):
     response = session.get(url, timeout=30)
     response.raise_for_status()
 
-    return response.json()
+    json = response.json()
+
+    logging.debug(f"checklist {sub_id}: {json}")
+
+    return json
 
 
 # --------------------------------------------------
