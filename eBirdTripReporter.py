@@ -134,6 +134,10 @@ def aggregate_checklists(checklist_ids):
 
     total_distance_km = 0.0
     total_duration_hours = 0.0
+    nocturnal_distance_km = 0.0
+    nocturnal_duration_hours = 0.0
+    diurnal_distance_km = 0.0
+    diurnal_duration_hours = 0.0
 
     missing_distance = 0
     missing_duration = 0
@@ -152,13 +156,25 @@ def aggregate_checklists(checklist_ids):
         effortDistanceKm = checklist.get("effortDistanceKm")
         durationHrs = checklist.get("durationHrs")
 
+        auxList = checklist.get("subAux", [])
+        is_nocturnal = any(
+            aux.get("fieldName") == "nocturnal" and aux.get("auxCode") == "1"
+            for aux in auxList
+        )
+
         if effortDistanceKm is not None:
-            total_distance_km += float(effortDistanceKm)
+            distance = float(effortDistanceKm)
+            total_distance_km     += distance
+            nocturnal_distance_km += distance if     is_nocturnal else 0
+            diurnal_distance_km   += distance if not is_nocturnal else 0
         else:
             missing_distance += 1
 
         if durationHrs is not None:
-            total_duration_hours += float(durationHrs)
+            hours = float(durationHrs)
+            total_duration_hours     += hours
+            nocturnal_duration_hours += hours if     is_nocturnal else 0
+            diurnal_duration_hours   += hours if not is_nocturnal else 0
         else:
             missing_duration += 1
 
@@ -188,6 +204,10 @@ def aggregate_checklists(checklist_ids):
         "total_known_individuals": total_known_individuals,
         "total_distance_km": total_distance_km,
         "total_duration_hours": total_duration_hours,
+        "nocturnal_distance_km": nocturnal_distance_km,
+        "nocturnal_duration_hours": nocturnal_duration_hours,
+        "diurnal_distance_km": diurnal_distance_km,
+        "diurnal_duration_hours": diurnal_duration_hours,
         "missing_distance": missing_distance,
         "missing_duration": missing_duration
     }
@@ -373,14 +393,20 @@ if __name__ == "__main__":
     total_species_count = calculate_valid_species_count(results)
 
     print("\n---------- SUMMARY ----------")
-    print("Total species count     : ", total_species_count)
-    print("Total individual count  : ", results["total_known_individuals"])
-    print("Total Checklists        : ", results["checklist_count"])
-    print("Total Distance (km)     : ", round(results["total_distance_km"], 2))
-    print("Total Distance (miles)  : ", round(results["total_distance_km"] * 0.621371, 2))
-    print("Total Duration (hours)  : ", round(results["total_duration_hours"], 2))
-    print("Stationary Checklists   : ", results["missing_distance"])
-    print("Checklists without time : ", results["missing_duration"])
+    print("Total species count        : ", total_species_count)
+    print("Total individual count     : ", results["total_known_individuals"])
+    print("Total Checklists           : ", results["checklist_count"])
+    print("Total Distance (km)        : ", round(results["total_distance_km"], 2))
+    print("Total Distance (miles)     : ", round(results["total_distance_km"] * 0.621371, 2))
+    print("Total Duration (hours)     : ", round(results["total_duration_hours"], 2))
+    print("Nocturnal Distance (km)    : ", round(results["nocturnal_distance_km"], 2))
+    print("Nocturnal Distance (miles) : ", round(results["nocturnal_distance_km"] * 0.621371, 2))
+    print("Nocturnal Duration (hours) : ", round(results["nocturnal_duration_hours"], 2))
+    print("Diurnal Distance (km)      : ", round(results["diurnal_distance_km"], 2))
+    print("Diurnal Distance (miles)   : ", round(results["diurnal_distance_km"] * 0.621371, 2))
+    print("Diurnal Duration (hours)   : ", round(results["diurnal_duration_hours"], 2))
+    print("Stationary Checklists      : ", results["missing_distance"])
+    print("Checklists without time    : ", results["missing_duration"])
     print("-----------------------------")
 
     export_csv(results, context)
