@@ -6,6 +6,7 @@ import time
 import requests
 import argparse
 import logging
+import copy
 
 from collections import defaultdict
 from urllib.parse import urlparse, parse_qs, urlencode, urlunparse
@@ -122,8 +123,6 @@ def get_checklist(sub_id):
 def aggregate_checklists(checklist_ids):
 
     species_data = defaultdict(lambda: {
-        "common_name": "",
-        "scientific_name": "",
         "individuals": 0,
         "checklists": set(),
         "unknown_count_checklists": set()
@@ -146,31 +145,28 @@ def aggregate_checklists(checklist_ids):
 
         checklist = get_checklist(sub_id)
 
-        distance = checklist.get("effortDistanceKm")
-        duration = checklist.get("durationHrs")
+        effortDistanceKm = checklist.get("effortDistanceKm")
+        durationHrs = checklist.get("durationHrs")
 
-        if distance is not None:
-            total_distance_km += float(distance)
+        if effortDistanceKm is not None:
+            total_distance_km += float(effortDistanceKm)
         else:
             missing_distance += 1
 
-        if duration is not None:
-            total_duration_hours += float(duration)
+        if durationHrs is not None:
+            total_duration_hours += float(durationHrs)
         else:
             missing_duration += 1
 
         for observation in checklist.get("obs", []):
 
-            code = observation["speciesCode"]
+            speciesCode = observation["speciesCode"]
 
-            entry = species_data[code]
-
-            entry["common_name"] = observation.get("comName", "")
-            entry["scientific_name"] = observation.get("sciName", "")
+            entry = species_data[speciesCode]
 
             entry["checklists"].add(sub_id)
 
-            count = observation.get("howMany")
+            count = observation.get("howManyAtleast")
 
             if count is None:
                 entry["unknown_count_checklists"].add(sub_id)
@@ -185,13 +181,71 @@ def aggregate_checklists(checklist_ids):
     return {
         "species": species_data,
         "checklist_count": len(checklist_ids),
-        "species_count": len(species_data),
         "total_known_individuals": total_known_individuals,
         "total_distance_km": total_distance_km,
         "total_duration_hours": total_duration_hours,
         "missing_distance": missing_distance,
         "missing_duration": missing_duration
     }
+
+
+# --------------------------------------------------
+# Get the taxonomy map from ebird.
+# This will be the full taxonomy map, we could filter by pasing the speecies param(pecies=",".join(unique_codes)), 
+# but we omit that to avoid any url length limits
+# --------------------------------------------------
+
+def fetch_taxonomy_map(locale: str = "en") -> dict[str, tuple[str, str, float]]:
+
+    headers = {"X-eBirdApiToken": API_KEY}
+    params = {"fmt": "json", "locale": locale}
+
+    response = requests.get(f"{API_BASE}/ref/taxonomy/ebird", headers=headers, params=params)
+    response.raise_for_status()
+    taxonomy_json = response.json()
+    logging.debug(f"taxonomy response: {taxonomy_json}")
+
+    return {
+        item["speciesCode"]: (item["comName"], item["sciName"], item["taxonOrder"])
+        for item in taxonomy_json
+    }
+
+
+# --------------------------------------------------
+#  Takes the results from aggregate_checklists and adds in information that isn't found in the checklists.
+#  The data is then sorted with this new data, currently using the taxonomical ordering
+# --------------------------------------------------
+
+def enrich_and_sort_species(results: dict, taxonomy_map: dict[str, tuple[str, str, float]]) -> dict:
+
+    updated_results = copy.deepcopy(results)
+
+    for code, species_data in updated_results["species"].items():
+        common_name, scientific_name, taxon_order = taxonomy_map.get(
+            code, ("Unknown", "Unknown", float("inf"))
+        )
+        species_data["common_name"] = common_name
+        species_data["scientific_name"] = scientific_name
+        species_data["taxon_order"] = taxon_order
+
+    updated_results["species"] = dict(
+        sorted(updated_results["species"].items(), key=lambda item: item[1]["taxon_order"])
+    )
+
+    return updated_results
+
+# --------------------------------------------------
+# Count valid species.
+# This excludes generic classifications (sp's) and checklist entries that have a 0 count
+# --------------------------------------------------
+
+def calculate_valid_species_count(results: dict) -> int:
+    inaccurate_count = sum(
+        1
+        for species_data in results["species"].values()
+        if species_data["individuals"] == 0 or "sp." in species_data["common_name"]
+    )
+    return len(results["species"]) - inaccurate_count
 
 
 # --------------------------------------------------
@@ -209,14 +263,6 @@ def export_csv(results, context):
         "Individuals (Known Counts)",
         "Checklists Reporting Species",
         "Checklists With Unknown Counts",
-        "Total Species",
-        "Total Known Individuals",
-        "Total Checklists",
-        "Total Distance (km)",
-        "Total Distance (miles)",
-        "Total Duration (hours)",
-        "Checklists Missing Distance",
-        "Checklists Missing Duration",
     ]
 
     with open(
@@ -233,34 +279,14 @@ def export_csv(results, context):
 
         writer.writeheader()
 
-        for code, bird in sorted(
-            species.items(),
-            key=lambda item: item[1]["common_name"].lower()
-        ):
-
+        for code, bird in species.items():
             writer.writerow({
                 "Species": bird["common_name"],
                 "Scientific Name": bird["scientific_name"],
                 "eBird Species Code": code,
                 "Individuals (Known Counts)": bird["individuals"],
                 "Checklists Reporting Species": len(bird["checklists"]),
-                "Checklists With Unknown Counts": len(
-                    bird["unknown_count_checklists"]
-                ),
-                "Total Species": results["species_count"],
-                "Total Known Individuals": results["total_known_individuals"],
-                "Total Checklists": results["checklist_count"],
-                "Total Distance (km)": round(
-                    results["total_distance_km"], 2
-                ),
-                "Total Distance (miles)": round(
-                    results["total_distance_km"] * 0.621371, 2
-                ),
-                "Total Duration (hours)": round(
-                    results["total_duration_hours"], 2
-                ),
-                "Checklists Missing Distance": results["missing_distance"],
-                "Checklists Missing Duration": results["missing_duration"]
+                "Checklists With Unknown Counts": len(bird["unknown_count_checklists"])
             })
 
     print(f"\nCSV exported successfully: {OUTPUT_FILE}")
@@ -328,21 +354,29 @@ if __name__ == "__main__":
     log_levels = [logging.WARNING, logging.INFO, logging.DEBUG]
     level = log_levels[min(args.verbose, len(log_levels) - 1)]
     logging.basicConfig(level=level)
-    
+ 
     checklist_ids = get_trip_checklist_ids(context)
 
     print(f"\nFound {len(checklist_ids)} checklists.")
 
     results = aggregate_checklists(checklist_ids)
 
+    print(f"\nCollecting taxonomy data...")
+    taxonomy_map = fetch_taxonomy_map()
+    results = enrich_and_sort_species(results, taxonomy_map)
+
+    print(f"\nFiltering out generic and uncounted species...")
+    total_species_count = calculate_valid_species_count(results)
+
     print("\n---------- SUMMARY ----------")
-    print("Species:", results["species_count"])
-    print("Known individuals:", results["total_known_individuals"])
-    print("Checklists:", results["checklist_count"])
-    print("Distance (miles):",
-          round(results["total_distance_km"] * 0.621371, 2))
-    print("Duration (hours):",
-          round(results["total_duration_hours"], 2))
+    print("Total species count     : ", total_species_count)
+    print("Total individual count  : ", results["total_known_individuals"])
+    print("Total Checklists        : ", results["checklist_count"])
+    print("Total Distance (km)     : ", round(results["total_distance_km"], 2))
+    print("Total Distance (miles)  : ", round(results["total_distance_km"] * 0.621371, 2))
+    print("Total Duration (hours)  : ", round(results["total_duration_hours"], 2))
+    print("Stationary Checklists   : ", results["missing_distance"])
+    print("Checklists without time : ", results["missing_duration"])
     print("-----------------------------")
 
     export_csv(results, context)
