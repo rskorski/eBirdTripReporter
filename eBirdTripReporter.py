@@ -207,7 +207,7 @@ def fetch_taxonomy_map(locale: str = "en") -> dict[str, tuple[str, str, float]]:
     response = requests.get(f"{API_BASE}/ref/taxonomy/ebird", headers=headers, params=params)
     response.raise_for_status()
     taxonomy_json = response.json()
-    logging.debug(f"taxonomy response: {taxonomy_json}")
+    #logging.debug(f"taxonomy response: {taxonomy_json}")
 
     return {
         item["speciesCode"]: (item["comName"], item["sciName"], item["taxonOrder"])
