@@ -1,6 +1,6 @@
 # eBird Trip Reporter
 
-A small Python script that gathers the checklists in an eBird Trip Report, summarizes species and birding effort, and exports the species results to a CSV file.  The extra data in the summary gives the effort information that is useful for events like the Audubon Christmas Bird Count.
+A Python script that gathers the checklists in an eBird Trip Report, summarizes species and birding effort, and exports the species results to a CSV file.  The extra data in the summary gives the effort information that is useful for events like the Audubon Christmas Bird Count.
 
 ## Requirements
 
@@ -29,16 +29,14 @@ Run the script, and it will prompt you to enter the necessary input along the wa
 **API key**: the value you got from step one.  When entered, it will be saved in your user keyring for safe storage and reused in later sessions. \
 **Trip Report URL**: the same url you'd use in your browser to view the trip, ex: https://ebird.org/tripreport/123456
 
-
 ## Output
 
-The console will have a printout of the summary.  There is much of the same information you'll find on eBird, the additions are:
+The console will have a printout of the summary.  it has information you'll also find on eBird, the additions are:
   - total individual counts
   - total distance and time
   - diurnal and nocturnal distance and time
 
 an **ebird_trip_summary.csv** file will also be created which contains info for each species found in the trip.  The file is created in the current working directory.
-
 
 ## Optional arguments
 `--trip-url <URL>` \
