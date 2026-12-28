@@ -5,13 +5,13 @@ A Python script that gathers the checklists in an eBird Trip Report, summarizes 
 ## Requirements
 
 -   Python 3.10 or newer
+-   The Python `requests` and `keyring` package
 -   An eBird API key
--   The Python `requests` package
 
 Install the dependency:
 
 ``` bash
-python -m pip install requests
+python -m pip install requests keyring
 ```
 
 ## 1. Get an eBird API key
