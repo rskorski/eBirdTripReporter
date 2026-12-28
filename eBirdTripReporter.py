@@ -54,9 +54,10 @@ session.headers.update({
 })
 
 
-
-
-def get_internalUrl_from_ebirdUrl(url):
+# --------------------------------------------------
+# Get the internal endpoint we can use to get trip data based on the eBird Trip URL a user would use in a browser.
+# --------------------------------------------------
+def get_internalTripUrl_from_ebirdTripUrl(url):
 
     parsed = urlparse(url)
     if not parsed.path.startswith("/tripreport/"):
@@ -67,13 +68,11 @@ def get_internalUrl_from_ebirdUrl(url):
     internalUrl = f"https://ebird.org/tripreport-internal/v1/checklists/{trip_id}"
 
     return internalUrl
-    
 
 
 # --------------------------------------------------
 # Discover checklists from a trip report
 # --------------------------------------------------
-
 def get_trip_checklist_ids(context):
     """
     Fetch the checklist-view page of an eBird trip report
@@ -88,7 +87,7 @@ def get_trip_checklist_ids(context):
             internalTripUrl = f"https://ebird.org/tripreport-internal/v1/checklists/{id}"
 
         case UrlTripReportSource(url=url):
-            internalTripUrl = get_internalUrl_from_ebirdUrl(url)
+            internalTripUrl = get_internalTripUrl_from_ebirdTripUrl(url)
 
 
     logging.info(f"Reading trip report: {internalTripUrl}")
@@ -106,7 +105,6 @@ def get_trip_checklist_ids(context):
 # --------------------------------------------------
 # Retrieve individual checklist data
 # --------------------------------------------------
-
 def get_checklist(sub_id):
 
     url = f"{API_BASE}/product/checklist/view/{sub_id}"
@@ -125,7 +123,6 @@ def get_checklist(sub_id):
 # Aggregate observations and effort.
 # Nocturnal checklists are given special treatment -- we calculate the wall-clock time that spans all the nocturnal checklists
 # --------------------------------------------------
-
 def aggregate_checklists(checklist_ids):
 
     species_data = defaultdict(lambda: {
@@ -236,7 +233,6 @@ def aggregate_checklists(checklist_ids):
 # This will be the full taxonomy map, we could filter by pasing the speecies param(pecies=",".join(unique_codes)), 
 # but we omit that to avoid any url length limits
 # --------------------------------------------------
-
 def fetch_taxonomy_map(locale: str = "en") -> dict[str, tuple[str, str, float]]:
 
     headers = {"X-eBirdApiToken": API_KEY}
@@ -257,7 +253,6 @@ def fetch_taxonomy_map(locale: str = "en") -> dict[str, tuple[str, str, float]]:
 #  Takes the results from aggregate_checklists and adds in information that isn't found in the checklists.
 #  The data is then sorted with this new data, currently using the taxonomical ordering
 # --------------------------------------------------
-
 def enrich_and_sort_species(results: dict, taxonomy_map: dict[str, tuple[str, str, float]]) -> dict:
 
     updated_results = copy.deepcopy(results)
@@ -280,7 +275,6 @@ def enrich_and_sort_species(results: dict, taxonomy_map: dict[str, tuple[str, st
 # Count valid species.
 # This excludes generic classifications (sp's) and checklist entries that have a 0 count
 # --------------------------------------------------
-
 def calculate_valid_species_count(results: dict) -> int:
     inaccurate_count = sum(
         1
@@ -291,9 +285,8 @@ def calculate_valid_species_count(results: dict) -> int:
 
 
 # --------------------------------------------------
-# Export CSV
+# Export CSV file with detailed information about each species found in the trip.
 # --------------------------------------------------
-
 def export_csv(results, context):
 
     species = results["species"]
@@ -334,6 +327,9 @@ def export_csv(results, context):
     print(f"\nCSV exported successfully: {OUTPUT_FILE}")
 
 
+# --------------------------------------------------
+# Given a fractional hour value, return a string in "#h #m" format
+# --------------------------------------------------
 def format_duration(hours):
     total_minutes = round(hours * 60)
     h, m = divmod(total_minutes, 60)
@@ -343,8 +339,9 @@ def format_duration(hours):
 # --------------------------------------------------
 # Main
 # --------------------------------------------------
-
 if __name__ == "__main__":
+
+    context: TripReportContext
 
     parser = argparse.ArgumentParser(
         description="Retrieve and summarize eBird Trip Report data."
@@ -367,7 +364,13 @@ if __name__ == "__main__":
         type=int,
         help="seconds to wait between API requests(default 1s)"
     )
-    
+
+    parser.add_argument(
+        "-r","--reset",
+        action="store_true",
+        help="Reset saved info, eg: api key, you will be prompted to re-enter the info."
+    )
+
     parser.add_argument(
         "-v","--verbose",
         action="count",
@@ -376,8 +379,6 @@ if __name__ == "__main__":
     )
 
     args = parser.parse_args()
-
-    context: TripReportContext
 
     if args.trip_url:
         context = TripReportContext(
@@ -402,7 +403,9 @@ if __name__ == "__main__":
     log_levels = [logging.WARNING, logging.INFO, logging.DEBUG]
     level = log_levels[min(args.verbose, len(log_levels) - 1)]
     logging.basicConfig(level=level)
- 
+
+    #################
+    # Core logic
     checklist_ids = get_trip_checklist_ids(context)
 
     print(f"\nFound {len(checklist_ids)} checklists.")
@@ -415,6 +418,7 @@ if __name__ == "__main__":
 
     print(f"\nFiltering out generic and uncounted species...")
     total_species_count = calculate_valid_species_count(results)
+
 
     print("\n---------- SUMMARY ----------")
     print("Total species count        : ", total_species_count)
