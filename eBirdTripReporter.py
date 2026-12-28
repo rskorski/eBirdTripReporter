@@ -402,18 +402,6 @@ if __name__ == "__main__":
     #################
     # Context Setup, prompting input from user when needed
 
-    trSource: TripReportSource
-    if args.trip_url:
-        trSource = UrlTripReportSource(url=args.trip_url)
-    elif args.trip_id:
-        trSource = IdTripReportSource(id=args.trip_id)
-    else:
-        trip_url = input("Enter eBird Trip Report URL : ")
-        if not trip_url:
-            parser.error("Trip Report URL cannot be empty.")
-        trSource =  UrlTripReportSource(url=trip_url)
-
-
     apiKeyVal = None if args.reset else keyring.get_password(SERVICE_NAME, API_KEY_NAME)
     if not apiKeyVal:
         while True:
@@ -427,6 +415,17 @@ if __name__ == "__main__":
             break
 
         keyring.set_password(SERVICE_NAME, API_KEY_NAME, apiKeyVal)
+
+    trSource: TripReportSource
+    if args.trip_url:
+        trSource = UrlTripReportSource(url=args.trip_url)
+    elif args.trip_id:
+        trSource = IdTripReportSource(id=args.trip_id)
+    else:
+        trip_url = input("Enter eBird Trip Report URL : ")
+        if not trip_url:
+            parser.error("Trip Report URL cannot be empty.")
+        trSource =  UrlTripReportSource(url=trip_url)
 
 
     #################
