@@ -1,4 +1,3 @@
-
 import os
 import re
 import csv
@@ -7,6 +6,8 @@ import requests
 import argparse
 import logging
 import copy
+import keyring
+import getpass
 
 from collections import defaultdict
 from urllib.parse import urlparse, parse_qs, urlencode, urlunparse
@@ -38,14 +39,10 @@ class TripReportContext:
 # Configuration
 # --------------------------------------------------
 
-API_KEY = os.environ.get("EBIRD_API_KEY")
+SERVICE_NAME = "eBirdTripReporter"
+API_KEY_NAME = "eBirdApiKey"
 REQ_LIMIT = 1
-
-if not API_KEY:
-    raise RuntimeError("Set the EBIRD_API_KEY environment variable first.")
-
 OUTPUT_FILE = "ebird_trip_summary.csv"
-
 API_BASE = "https://api.ebird.org/v2"
 
 
@@ -320,6 +317,27 @@ def export_csv(results, context):
 
     print(f"\nCSV exported successfully: {OUTPUT_FILE}")
 
+# --------------------------------------------------
+# Check if the api_key is valid by making a lightweight request to eBird.
+# --------------------------------------------------
+def is_valid_ebird_api_key(api_key: str) -> bool:
+
+    print("checking authentication...")
+    resp = requests.get(
+        f"{API_BASE}/ref/region/info/US",
+        headers={"X-eBirdApiToken": api_key},
+        timeout=10,
+    )
+
+    logging.debug(resp)
+
+    if resp.status_code == 200:
+        return True
+    if resp.status_code in (401, 403):
+        return False
+    resp.raise_for_status()
+    return False
+
 
 # --------------------------------------------------
 # Given a fractional hour value, return a string in "#h #m" format
@@ -392,21 +410,37 @@ if __name__ == "__main__":
     else:
         trip_url = input("Enter eBird Trip Report URL : ")
         if not trip_url:
-            parser.error("Trip Report URL.")
+            parser.error("Trip Report URL cannot be empty.")
         trSource =  UrlTripReportSource(url=trip_url)
 
 
+    apiKeyVal = None if args.reset else keyring.get_password(SERVICE_NAME, API_KEY_NAME)
+    if not apiKeyVal:
+        while True:
+            apiKeyVal = input("Enter your eBird API key: ").strip()   # not pw guarded, user clarity is more important than security in this case
+            if not apiKeyVal:
+                print("API key cannot be empty.")
+                continue
+            if not is_valid_ebird_api_key(apiKeyVal):
+                print("Invalid eBird API key. Please try again.")
+                continue
+            break
+
+        keyring.set_password(SERVICE_NAME, API_KEY_NAME, apiKeyVal)
+
+
+    #################
+    # BEGIN session scope -- all ebird requests should be within this block
     with requests.Session() as session:
 
         session.headers.update({
-            "X-eBirdApiToken": API_KEY,
+            "X-eBirdApiToken": apiKeyVal,
             "User-Agent": "eBird-Trip-Reporter/1.0"
         })
 
+        ### Core Logic
         context = TripReportContext(source=trSource, session=session)
 
-        #################
-        # Core logic
         checklist_ids = get_trip_checklist_ids(context)
 
         print(f"\nFound {len(checklist_ids)} checklists.")
