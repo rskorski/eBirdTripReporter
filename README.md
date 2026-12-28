@@ -22,45 +22,13 @@ The script uses an eBird API key (also called an API token) to retrieve checklis
 2.  Open the [eBird API documentation](https://documenter.getpostman.com/view/664302/S1ENwy59) and follow its instructions for obtaining an API key.
 3.  Keep the key private. Treat it like a password: don't post it publicly or commit it to the repository.
 
-## 2. Set the API key
+## 2. Run the script
 
-The script reads the key from an environment variable named `EBIRD_API_KEY`. Set that variable before running the script.
+Run the script, and it will prompt you to enter the necessary input along the way.
 
-### Windows --- PowerShell
+**API key**: the value you got from step one.  When entered, it will be saved in your user keyring for safe storage and reused in later sessions. \
+**Trip Report URL**: the same url you'd use in your browser to view the trip, ex: https://ebird.org/tripreport/123456
 
-For the current PowerShell session:
-
-``` powershell
-$env:EBIRD_API_KEY = "paste-your-api-key-here"
-```
-
-### Windows --- Command Prompt
-
-For the current Command Prompt session:
-
-``` cmd
-set EBIRD_API_KEY=paste-your-api-key-here
-```
-
-### macOS / Linux --- Terminal
-
-For the current terminal session:
-
-``` bash
-export EBIRD_API_KEY="paste-your-api-key-here"
-```
-
-These commands set the variable for that terminal session. If you open a new terminal, you'll need to set it again.
-
-## 3. Run the script
-
-Run the script, and it will prompt you to enter the Trip Report URL, the same url you'd use in your brwser to view the trip.  
-Ex: https://ebird.org/tripreport/123456
-
-``` powershell
-PS C:\eBirddTripReporter>  python .\eBirdTripReporter.py
-Enter eBird Trip Report URL : https://ebird.org/tripreport/123456
-```
 
 ## Output
 
@@ -73,13 +41,15 @@ an **ebird_trip_summary.csv** file will also be created which contains info for 
 
 
 ## Optional arguments
-`--trip-url <URL>`
-`--trip-id <ID>`
+`--trip-url <URL>` \
+`--trip-id <ID>` \
 Pass in the trip report URL or ID through the command line, avoids being prompted for input when running the script.  Use one or the other, not both.
 
-`--req-limit SECONDS`               
+`--req-limit SECONDS` \
 Number of seconds to wait between checklist requests. Defaults to 1 second.
 
-`-v`
+`--reset` \
+Reset saved info, eg: api key, you will be prompted to re-enter the info.
+
+`-v` \
 Verbose input.  `v` will give some extra info, `vv` will give debugging info, such as full json response dumps.
-  -----------------------------------------------------------------------
