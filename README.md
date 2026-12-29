@@ -43,7 +43,7 @@ an **ebird_trip_summary.csv** file will also be created which contains info for 
 `--trip-id <ID>` \
 Pass in the trip report URL or ID through the command line, avoids being prompted for input when running the script.  Use one or the other, not both.
 
-`--req-limit SECONDS` \
+`--req-limit <SECONDS>` \
 Number of seconds to wait between checklist requests. Defaults to 1 second.
 
 `--reset` \
